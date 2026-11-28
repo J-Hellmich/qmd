@@ -1062,6 +1062,36 @@ describe("CLI Search Command", () => {
   });
 });
 
+describe("CLI Query Command", () => {
+  test.each([
+    { query: '"silver gasket"', fillerLines: 0 },
+    { query: 'service "silver gasket"', fillerLines: 240 },
+  ])("locates quoted phrases in the source line for $query", async ({ query, fillerLines }) => {
+    const env = await createIsolatedTestEnv("quoted-phrase");
+    const root = join(env.configDir, "manuals");
+    await mkdir(root);
+    const evidence = "Install the silver gasket as the replacement.";
+    const prefix = [
+      "# Service manual",
+      "Keep the silver seal away from the gasket.",
+      "",
+      "## Replacement",
+      ...Array<string>(fillerLines).fill("Follow the ordinary maintenance checklist."),
+    ];
+    await writeFile(join(root, "manual.md"), [...prefix, evidence].join("\n"));
+    await writeFile(join(root, "decoy.md"), "# Service note\nA silver seal is not a gasket.\n");
+    const added = await runQmd(["collection", "add", root, "--name", "manuals"], env);
+    expect(added.exitCode, added.stderr).toBe(0);
+
+    const result = await runQmd(["query", `lex: ${query}`, "--no-rerank", "--json"], env);
+    expect(result.exitCode, result.stderr).toBe(0);
+    const hits = JSON.parse(result.stdout);
+    expect(hits.map((hit: { file: string }) => hit.file)).toEqual(["qmd://manuals/manual.md"]);
+    expect(hits[0].line).toBe(prefix.length + 1);
+    expect(hits[0].snippet).toContain(evidence);
+  });
+});
+
 describe("CLI Get Command", () => {
   beforeEach(async () => {
     // Ensure we have indexed files
