@@ -6736,13 +6736,21 @@ export function extractIntentTerms(intent: string): string[] {
     .filter(t => t.length > 1 && !INTENT_STOP_WORDS.has(t));
 }
 
+// Match adjacent source tokens, with QMD's CJK segmentation, without
+// attempting to reproduce SQLite's stemming or diacritic folding.
+function normalizePassagePhrase(text: string): string {
+  return normalizeCjkForFTS(text).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
 function makePassageScorer(query: string, minWordLength: number, intent: string | undefined, intentWeight: number): (text: string) => number {
   const words: string[] = [];
   const phrases: string[] = [];
   for (const match of query.toLowerCase().matchAll(/(-?)"([^"]*)(?:"|$)|[^\s"]+/g)) {
-    const phrase = match[2]?.trim();
+    const phrase = match[2];
     if (phrase !== undefined) {
-      if (!match[1] && phrase) phrases.push(phrase);
+      if (match[1]) continue;
+      const tokens = normalizePassagePhrase(phrase);
+      if (tokens) phrases.push(` ${tokens} `);
     } else if (match[0].length >= minWordLength) {
       words.push(match[0]);
     }
@@ -6754,7 +6762,10 @@ function makePassageScorer(query: string, minWordLength: number, intent: string 
   return text => {
     const lower = text.toLowerCase();
     let score = 0;
-    for (const phrase of phrases) if (lower.includes(phrase)) score += phraseWeight;
+    if (phrases.length > 0) {
+      const tokens = ` ${normalizePassagePhrase(lower)} `;
+      for (const phrase of phrases) if (tokens.includes(phrase)) score += phraseWeight;
+    }
     for (const word of words) if (lower.includes(word)) score += 1;
     for (const term of intentTerms) if (lower.includes(term)) score += intentWeight;
     return score;

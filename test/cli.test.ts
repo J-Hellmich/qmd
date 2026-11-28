@@ -1062,18 +1062,34 @@ describe("CLI Search Command", () => {
   });
 });
 
-describe("CLI Query Command", () => {
+describe("CLI quoted search phrases", () => {
   test.each([
-    { query: '"silver gasket"', fillerLines: 0 },
-    { query: 'service "silver gasket"', fillerLines: 240 },
-  ])("locates quoted phrases in the source line for $query", async ({ query, fillerLines }) => {
+    {
+      name: "whole source tokens",
+      args: ["search", '"silver gasket"'],
+      evidence: "Install the silver gasket as the replacement.",
+      fillerLines: 0,
+    },
+    {
+      name: "punctuation in a later chunk",
+      args: ["query", 'lex: service "silver gasket"', "--no-rerank"],
+      evidence: "Install the silver-gasket as the replacement.",
+      fillerLines: 240,
+    },
+    {
+      name: "CJK tokens separated by a space",
+      args: ["query", 'lex: "月底报销"', "--no-rerank"],
+      evidence: "决定：月底 报销仅需提交电子单据。",
+      fillerLines: 0,
+    },
+  ])("locates quoted phrases in the source line: $name", async ({ args, evidence, fillerLines }) => {
     const env = await createIsolatedTestEnv("quoted-phrase");
     const root = join(env.configDir, "manuals");
     await mkdir(root);
-    const evidence = "Install the silver gasket as the replacement.";
     const prefix = [
       "# Service manual",
       "Keep the silver seal away from the gasket.",
+      "The quicksilver gasket is a different part.",
       "",
       "## Replacement",
       ...Array<string>(fillerLines).fill("Follow the ordinary maintenance checklist."),
@@ -1083,12 +1099,16 @@ describe("CLI Query Command", () => {
     const added = await runQmd(["collection", "add", root, "--name", "manuals"], env);
     expect(added.exitCode, added.stderr).toBe(0);
 
-    const result = await runQmd(["query", `lex: ${query}`, "--no-rerank", "--json"], env);
+    const result = await runQmd([...args, "--json"], env);
     expect(result.exitCode, result.stderr).toBe(0);
-    const hits = JSON.parse(result.stdout);
-    expect(hits.map((hit: { file: string }) => hit.file)).toEqual(["qmd://manuals/manual.md"]);
-    expect(hits[0].line).toBe(prefix.length + 1);
-    expect(hits[0].snippet).toContain(evidence);
+    const hits: unknown = JSON.parse(result.stdout);
+    expect(hits).toEqual([
+      expect.objectContaining({
+        file: "qmd://manuals/manual.md",
+        line: prefix.length + 1,
+        snippet: expect.stringContaining(evidence),
+      }),
+    ]);
   });
 });
 
