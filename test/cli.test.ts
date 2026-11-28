@@ -1082,7 +1082,26 @@ describe("CLI quoted search phrases", () => {
       evidence: "决定：月底 报销仅需提交电子单据。",
       fillerLines: 0,
     },
-  ])("locates quoted phrases in the source line: $name", async ({ args, evidence, fillerLines }) => {
+    {
+      name: "legacy word overlap on a stemmed match in a later chunk",
+      args: ["query", 'lex: "install bronze gasket"', "--no-rerank"],
+      evidence: "Installed bronze gaskets during assembly.",
+      fillerLines: 240,
+    },
+    {
+      name: "legacy word overlap on an accent-folded match",
+      args: ["search", '"inspect yellow cover"'],
+      evidence: "Inspect yellow cóver before assembly.",
+      fillerLines: 0,
+    },
+    {
+      name: "legacy preference between passages with valid phrases",
+      args: ["search", 'service "grid panel" "iron bus"'],
+      evidence: 'Service the "grid panel" next.',
+      laterEvidence: "The grid panel and iron bus are linked.",
+      fillerLines: 0,
+    },
+  ])("locates quoted phrases in the source line: $name", async ({ args, evidence, laterEvidence, fillerLines }) => {
     const env = await createIsolatedTestEnv("quoted-phrase");
     const root = join(env.configDir, "manuals");
     await mkdir(root);
@@ -1094,7 +1113,9 @@ describe("CLI quoted search phrases", () => {
       "## Replacement",
       ...Array<string>(fillerLines).fill("Follow the ordinary maintenance checklist."),
     ];
-    await writeFile(join(root, "manual.md"), [...prefix, evidence].join("\n"));
+    const body = [...prefix, evidence];
+    if (laterEvidence) body.push("", "", "", "", laterEvidence);
+    await writeFile(join(root, "manual.md"), body.join("\n"));
     await writeFile(join(root, "decoy.md"), "# Service note\nA silver seal is not a gasket.\n");
     const added = await runQmd(["collection", "add", root, "--name", "manuals"], env);
     expect(added.exitCode, added.stderr).toBe(0);

@@ -6743,16 +6743,16 @@ function normalizePassagePhrase(text: string): string {
 }
 
 function makePassageScorer(query: string, minWordLength: number, intent: string | undefined, intentWeight: number): (text: string) => number {
-  const words: string[] = [];
+  const lowerQuery = query.toLowerCase();
+  // Keep the original overlap score even if no complete phrase is recognized.
+  const words = lowerQuery.split(/\s+/).filter(word => word.length >= minWordLength);
   const phrases: string[] = [];
-  for (const match of query.toLowerCase().matchAll(/(-?)"([^"]*)(?:"|$)|[^\s"]+/g)) {
-    const phrase = match[2];
-    if (phrase !== undefined) {
-      if (match[1]) continue;
+  if (lowerQuery.includes('"')) {
+    for (const match of lowerQuery.matchAll(/(-?)"([^"]*)(?:"|$)|[^\s"]+/g)) {
+      const phrase = match[2];
+      if (phrase === undefined || match[1]) continue;
       const tokens = normalizePassagePhrase(phrase);
       if (tokens) phrases.push(` ${tokens} `);
-    } else if (match[0].length >= minWordLength) {
-      words.push(match[0]);
     }
   }
   const intentTerms = intent ? extractIntentTerms(intent) : [];
@@ -6762,12 +6762,12 @@ function makePassageScorer(query: string, minWordLength: number, intent: string 
   return text => {
     const lower = text.toLowerCase();
     let score = 0;
-    if (phrases.length > 0) {
-      const tokens = ` ${normalizePassagePhrase(lower)} `;
-      for (const phrase of phrases) if (tokens.includes(phrase)) score += phraseWeight;
-    }
     for (const word of words) if (lower.includes(word)) score += 1;
     for (const term of intentTerms) if (lower.includes(term)) score += intentWeight;
+    if (phrases.length > 0) {
+      const tokens = ` ${normalizePassagePhrase(lower)} `;
+      for (const phrase of phrases) if (tokens.includes(phrase)) return score + phraseWeight;
+    }
     return score;
   };
 }
